@@ -1,0 +1,22 @@
+{
+    "2.10": {
+        "alpine": "sha256:b83efabe3e7def1e0a4a31ec6e078999bb17c80363f881df35edc70fcb6bb927",
+        "scratch": "sha256:34c989d6290c8d1bf1e5707cfe1124a3959b341043ba2ec0a4e3729f4e4dd5a6"
+    },
+    "2.11": {
+        "alpine": "sha256:e4bf19f15fd3218814a4e3c9e0064e1334bd8aa20d5984b9f1a0afd084f8cc00",
+        "scratch": "sha256:b5670c16774fc43af7b273708ce5dfffcb45ab178b31a1292575e8b8194355a6"
+    },
+    "2.12": {
+        "alpine": "sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6",
+        "scratch": "sha256:3829f47bc82b32a1abbccda0910d37cc627775609ed695c2dde120cb48e0c109"
+    },
+    "2.14": {
+        "alpine": "sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e",
+        "scratch": "sha256:7dc8ba8aaab317faddf18761579eda0cb9677bd6f16322240879847875998fc8"
+    },
+    "2.15": {
+        "alpine": "sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a",
+        "scratch": "sha256:cf783105b65fd68ed9c40fdae8f624f97177c1fc1b705b4939eb25f27df22019"
+    }
+}

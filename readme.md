@@ -1,0 +1,93 @@
+# `panascais/nats`
+
+[![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/panascais-docker/nats/main.yml?branch=master&style=flat-square)](https://github.com/panascais-docker/nats/actions?query=workflow%3Amain)
+[![Docker Pulls](https://img.shields.io/docker/pulls/panascais/nats.svg?style=flat-square)](https://hub.docker.com/r/panascais/nats)
+[![Docker Stars](https://img.shields.io/docker/stars/panascais/nats.svg?style=flat-square)](https://hub.docker.com/r/panascais/nats)
+[![Docker Image Size](https://img.shields.io/docker/image-size/panascais/nats.svg?style=flat-square)](https://hub.docker.com/r/panascais/nats)
+[![License](https://img.shields.io/github/license/panascais-docker/nats.svg?style=flat-square)](https://hub.docker.com/r/panascais/nats)
+
+NATS images built from the official [`nats`](https://hub.docker.com/_/nats) scratch and alpine images. They keep upstream's filesystem and `nats-server`, replace the entrypoint with a single Go binary and add a cluster and a supercluster flavor for tests.
+
+| **Tag:**      | **Command:**                      | **NATS Version:** | **Variants:**       | **Flavors:**                       |
+| ------------- | --------------------------------- | ----------------- | ------------------- | ---------------------------------- |
+| `latest`, `2` | `docker pull panascais/nats`      | `2.15.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
+| `2.15`        | `docker pull panascais/nats:2.15` | `2.15.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
+| `2.14`        | `docker pull panascais/nats:2.14` | `2.14.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
+| `2.12`        | `docker pull panascais/nats:2.12` | `2.12.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
+| `2.11`        | `docker pull panascais/nats:2.11` | `2.11.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
+| `2.10`        | `docker pull panascais/nats:2.10` | `2.10.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
+
+Every tag is published as `panascais/nats`, `quay.io/panascais/nats` and `ghcr.io/panascais-docker/nats/nats`, built as `<version>[-<variant>][-<flavor>]`, and every combination exists:
+
+| **Part:** | **Values:**                                            | **When left out:**     |
+| --------- | ------------------------------------------------------ | ---------------------- |
+| version   | `latest`, a major `2`, a line `2.15`, a patch `2.15.3` | always required        |
+| variant   | `-scratch`, `-linux`, `-alpine`                        | scratch                |
+| flavor    | `-standalone`, `-cluster`, `-gateway`                  | a single `nats-server` |
+
+`-linux` is the same image as `-scratch`, like upstream's `linux` tags. For example `2.15` and `2.15-linux-standalone` are a single server on scratch, `2.15-cluster` a three node cluster on scratch and `2.14.10-alpine-gateway` a supercluster on alpine.
+
+## Usage
+
+```sh
+docker run -d -p 4222:4222 -p 8222:8222 panascais/nats -js
+```
+
+The standalone flavor behaves like the official image. Without arguments `nats-server` starts with upstream's `nats-server.conf`, arguments starting with `-` go to `nats-server`, so `-js` enables JetStream, and other commands run as given, for example `sh` on alpine. `nats-server` runs as PID 1, so it is fit for production use.
+
+The image adds a `HEALTHCHECK` that sends `PING` to the client port, 4222 unless you pass `-p` or `--port`. It works without the monitoring port, so it also holds when `-js` or other arguments replace the default configuration.
+
+## Cluster and supercluster for tests
+
+The `-cluster` and `-gateway` flavors run several `nats-server` processes inside the one container, connected over the loopback interface. They are ephemeral and meant for tests, not production. Both only turn healthy once every route and gateway is connected and, with `-js`, JetStream has elected a meta leader.
+
+- `-cluster` runs one cluster named `nats` with the servers `n1`, `n2` and `n3`. Each serves clients on its own published port, so tests can target any node.
+- `-gateway` runs three clusters `c1`, `c2` and `c3` with three servers each, connected by gateways. The first server of each cluster serves clients on a published port. `-js` enables JetStream in `c3` only, so clients on `c1` and `c2` reach JetStream across the gateways. Only `c1` and `c2` configure gateways, to the clusters after them, and `c3` connects back to both on its own. A fresh JetStream meta group counts every configured route and gateway URL as a peer, so with gateways listed in `c3` its first election would wait for servers that never run JetStream.
+
+| **Port:** | **`-cluster`:** | **`-gateway`:**   |
+| --------- | --------------- | ----------------- |
+| 4222      | `n1`            | `c1n1`            |
+| 4223      | `n2`            | `c2n1`            |
+| 4224      | `n3`            | `c3n1`, JetStream |
+| 8222      | `n1` monitoring | `c1n1` monitoring |
+
+Every cluster sets `no_advertise`, so clients only use the URL they were given and never the container's internal addresses. That keeps random host port mappings working:
+
+```sh
+docker run -d -P panascais/nats:2.15-cluster -js
+docker run -d -p 4222-4224:4222-4224 panascais/nats:2.15-gateway -js
+```
+
+Arguments go to every server. `-js` and `--jetstream` are handled by the entrypoint instead, so leave ports, `--config` and cluster flags to it. JetStream data lives in `/tmp/nats` and is gone with the container.
+
+With testcontainers, pull the same tag from whichever registry is reachable, for example `ghcr.io/panascais-docker/nats/nats:2.15-gateway`, start it with the command `-js` and expose 4222, 4223 and 4224.
+
+## Build
+
+The repository holds two Go programs in one module:
+
+- `entrypoint/` is the image entrypoint, built into `/usr/local/bin/nats-entrypoint` by the `Dockerfile`.
+- `scripts/` builds the images and keeps the upstream pins in `configuration/` current.
+
+```sh
+go run ./scripts build 2.15
+```
+
+This builds every variant and flavor of a line for the local architecture, pass `--platform linux/amd64` or `--platform linux/arm64` for the other one through emulation. Each image then has to turn healthy and pass smoke tests with and without `-js`: a publish and subscribe across servers, a key value bucket on the standalone server and a replicated stream on the cluster and in `c3` of the supercluster, created through 4222, published to through 4223 and read through 4224. `configuration/tags.json` and `configuration/digests.json` pin the upstream images by digest, `configuration/builders.json` pins the `golang` image the `Dockerfile` builds with, and `go run ./scripts update` refreshes them. A new builder digest rebuilds every line.
+
+Pushed images carry an `net.panascais.docker.nats.fingerprint` annotation over everything that goes into them: the pins, the `Dockerfile`, `go.mod`, `go.sum`, the entrypoint sources and the tags. On a push to `master`, `go run ./scripts plan` compares it with the published images and only rebuilds the lines that changed. Each stale line builds natively on an amd64 and an arm64 runner, which push their images by digest, and `go run ./scripts publish` then merges both digests into the tagged multi-platform images. A manual run of the workflow rebuilds every line.
+
+Every job pulls Docker Hub images, BuildKit included, through `mirror.gcr.io` to stay clear of Docker Hub rate limits, and falls back to Docker Hub only when the mirror has not cached an image yet.
+
+## Contributors
+
+- Silas Rech [(silas@panascais.net)](mailto:silas@panascais.net)
+- Maximilian Schagginger [(max@panascais.net)](mailto:max@panascais.net)
+
+## Contributing
+
+Interested in contributing to **NATS**? Contributions are welcome, and are accepted via pull requests. Please [review these guidelines](contributing.md) before submitting any pull requests.
+
+## License
+
+Code licensed under [MIT](license), documentation under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). NATS itself is licensed under the [Apache License 2.0](https://github.com/nats-io/nats-server/blob/main/LICENSE).
