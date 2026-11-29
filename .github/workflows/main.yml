@@ -94,9 +94,6 @@ jobs:
               uses: actions/checkout@v6
               id: repository
 
-            - name: setup docker builder
-              uses: ./.github/actions/setup-builder
-
             - name: install go
               id: go
               uses: actions/setup-go@v6

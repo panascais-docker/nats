@@ -23,7 +23,6 @@ type process struct {
 	listeners []string
 }
 
-// Each process starts once the previous one listens, so no server dials a peer that is not up yet.
 func serve(processes []process, steps ...step) {
 	var group run.Group
 	group.Add(run.SignalHandler(context.Background(), syscall.SIGINT, syscall.SIGTERM))

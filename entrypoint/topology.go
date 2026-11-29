@@ -65,7 +65,6 @@ type jetStreamConfig struct {
 	StoreDir string `json:"store_dir"`
 }
 
-// Every node of a single cluster, or the first node of each cluster in a supercluster, is published.
 func layout(clusters []string, jetstream func(cluster string) bool) []node {
 	var nodes []node
 	published := 0
@@ -125,8 +124,6 @@ func (node node) config(nodes []node) config {
 			value.Cluster.Routes = append(value.Cluster.Routes, "nats-route://"+hostPort(loopback, peer.route))
 		default:
 			supercluster = true
-			// A new JetStream meta group expects routes plus gateway URLs as peers, so clusters only dial
-			// later ones and the last cluster learns its gateways from the inbound connections.
 			if peer.group > node.group {
 				gateways[peer.cluster] = append(gateways[peer.cluster], "nats://"+hostPort(loopback, peer.gateway))
 			}
