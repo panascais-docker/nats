@@ -42,13 +42,22 @@ func healthcheck() error {
 		return err
 	}
 
-	var urls []string
+	var urls map[string]string
 	if err := json.Unmarshal(content, &urls); err != nil {
 		return err
 	}
 
+	var states map[string]string
+	if err := fetch(context.Background(), &controlClient, "http://nats-entrypoint/nodes", &states); err != nil {
+		return err
+	}
+
 	var errs []error
-	for _, url := range urls {
+	for name, url := range urls {
+		if state, found := states[name]; found && state != running {
+			continue
+		}
+
 		errs = append(errs, get(context.Background(), url, nil))
 	}
 

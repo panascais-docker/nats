@@ -62,6 +62,32 @@ Arguments go to every server. `-js` and `--jetstream` are handled by the entrypo
 
 With testcontainers, pull the same tag from whichever registry is reachable, for example `ghcr.io/panascais-docker/nats/nats:2.15-gateway`, start it with the command `-js` and expose 4222, 4223 and 4224.
 
+### Node control
+
+Single servers can be frozen, stopped and started again to reproduce failures such as a lost stream leader or quorum. `docker exec` runs the entrypoint, which asks the supervisor in PID 1 over the unix socket `/tmp/nats-control`:
+
+```sh
+docker exec <container> nats-entrypoint node pause|resume|stop|start <name>
+```
+
+Names are `n1` to `n3` in `-cluster` and `c1n1` to `c3n3` in `-gateway`, unpublished servers included.
+
+| **Command:** | **Allowed from:** | **Does:**                                                              | **Returns once:**               |
+| ------------ | ----------------- | ---------------------------------------------------------------------- | ------------------------------- |
+| `pause`      | running           | `SIGSTOP`, like a stalled host                                         | the signal is sent              |
+| `resume`     | paused            | `SIGCONT`                                                              | the server greets clients again |
+| `stop`       | running, paused   | `SIGTERM`, then `SIGCONT` so a paused server can exit                  | the process has exited          |
+| `start`      | stopped           | runs the server with the same configuration, ports and JetStream store | the server greets clients again |
+
+| **Exit code:** | **Meaning:**                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| 0              | done                                                                                             |
+| 1              | no supervisor, as in the standalone flavor, or the server failed to signal or start              |
+| 2              | unknown name, the message lists the valid ones                                                   |
+| 3              | the command is not allowed in the server's current state, for example `pause` on a paused server |
+
+Errors are a single line on stderr. A deliberately stopped server keeps the container and the other servers running, while a server that exits on its own still stops the container. The healthcheck asks the supervisor for every server's state, `GET /nodes` on the socket, and only checks the running ones, so the container stays healthy while servers are paused or stopped.
+
 ## Build
 
 The repository holds two Go programs in one module:
@@ -73,7 +99,7 @@ The repository holds two Go programs in one module:
 go run ./scripts build 2.15
 ```
 
-This builds every variant and flavor of a line for the local architecture, pass `--platform linux/amd64` or `--platform linux/arm64` for the other one through emulation. Each image then has to turn healthy and pass smoke tests with and without `-js`: a publish and subscribe across servers, a key value bucket on the standalone server and a replicated stream on the cluster and in `c3` of the supercluster, created through 4222, published to through 4223 and read through 4224. `configuration/tags.json` and `configuration/digests.json` pin the upstream images by digest, `configuration/builders.json` pins the `golang` image the `Dockerfile` builds with, and `go run ./scripts update` refreshes them. A new builder digest rebuilds every line.
+This builds every variant and flavor of a line for the local architecture, pass `--platform linux/amd64` or `--platform linux/arm64` for the other one through emulation. Each image then has to turn healthy and pass smoke tests with and without `-js`: a publish and subscribe across servers, a key value bucket on the standalone server and a replicated stream on the cluster and in `c3` of the supercluster, created through 4222, published to through 4223 and read through 4224. The cluster and the supercluster also pause, stop and start their servers: a paused server stops answering until it is resumed, and stopping the leader of a replicated stream elects a new one and keeps the container running and healthy, while the started server catches up. `configuration/tags.json` and `configuration/digests.json` pin the upstream images by digest, `configuration/builders.json` pins the `golang` image the `Dockerfile` builds with, and `go run ./scripts update` refreshes them. A new builder digest rebuilds every line.
 
 Pushed images carry an `net.panascais.docker.nats.fingerprint` annotation over everything that goes into them: the pins, the `Dockerfile`, `go.mod`, `go.sum`, the entrypoint sources and the tags. On a push to `master`, `go run ./scripts plan` compares it with the published images and only rebuilds the lines that changed. Each stale line builds natively on an amd64 and an arm64 runner, which push their images by digest, and `go run ./scripts publish` then merges both digests into the tagged multi-platform images. A manual run of the workflow rebuilds every line. Every 30 minutes the `update` workflow refreshes the pins, commits them and runs the same plan, build and publish, so a new upstream patch is published without a push.
 

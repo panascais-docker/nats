@@ -94,9 +94,9 @@ func nodesReady(ctx context.Context, nodes []node, clusters int) []error {
 
 func markReady(nodes []node) step {
 	return func(context.Context) error {
-		urls := make([]string, len(nodes))
-		for index, node := range nodes {
-			urls[index] = node.monitorURL("/healthz")
+		urls := map[string]string{}
+		for _, node := range nodes {
+			urls[node.name] = node.monitorURL("/healthz")
 		}
 
 		content, err := json.Marshal(urls)
@@ -115,6 +115,10 @@ func markReady(nodes []node) step {
 }
 
 func get(ctx context.Context, url string, value any) error {
+	return fetch(ctx, http.DefaultClient, url, value)
+}
+
+func fetch(ctx context.Context, client *http.Client, url string, value any) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
@@ -123,7 +127,7 @@ func get(ctx context.Context, url string, value any) error {
 		return err
 	}
 
-	response, err := http.DefaultClient.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return err
 	}

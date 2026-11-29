@@ -156,9 +156,13 @@ func (value config) write() (string, error) {
 }
 
 func (node node) monitorURL(path string) string {
-	_, port, _ := net.SplitHostPort(node.monitor)
+	return fmt.Sprintf("http://%s%s", local(node.monitor), path)
+}
 
-	return fmt.Sprintf("http://%s%s", net.JoinHostPort(loopback, port), path)
+func local(address string) string {
+	_, port, _ := net.SplitHostPort(address)
+
+	return net.JoinHostPort(loopback, port)
 }
 
 func (value config) listeners() []string {

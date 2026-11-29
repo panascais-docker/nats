@@ -9,7 +9,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const readyFile = "/tmp/nats-ready"
+const (
+	readyFile     = "/tmp/nats-ready"
+	controlSocket = "/tmp/nats-control"
+)
 
 var jetStreamFlags = []string{"-js", "--js", "-jetstream", "--jetstream"}
 
@@ -48,8 +51,10 @@ func jetStreamArgument(arguments []string) (bool, []string) {
 }
 
 func launch(nodes []node, arguments []string) {
-	if err := os.Remove(readyFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Fatal(err)
+	for _, path := range []string{readyFile, controlSocket} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Fatal(err)
+		}
 	}
 
 	if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -64,7 +69,12 @@ func launch(nodes []node, arguments []string) {
 			log.Fatal(err)
 		}
 
-		processes[index] = process{arguments: slices.Concat([]string{server, "--config", path}, arguments), listeners: config.listeners()}
+		processes[index] = process{
+			name:      node.name,
+			arguments: slices.Concat([]string{server, "--config", path}, arguments),
+			listeners: config.listeners(),
+			ready:     func() error { return awaitGreeting(local(node.client)) },
+		}
 	}
 
 	serve(processes, waitReady(nodes), markReady(nodes))

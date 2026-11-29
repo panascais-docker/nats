@@ -1,24 +1,38 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"os"
 	"os/exec"
 	"syscall"
 )
 
+type exitError struct {
+	code    int
+	message string
+}
+
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("entrypoint: ")
 
 	command := standaloneCommand()
-	command.AddCommand(healthcheckCommand(), clusterCommand(), gatewayCommand())
+	command.AddCommand(healthcheckCommand(), clusterCommand(), gatewayCommand(), nodeCommand())
 	command.CompletionOptions.DisableDefaultCmd = true
 	command.SilenceUsage = true
 
-	if command.Execute() != nil {
+	if err := command.Execute(); err != nil {
+		if exit, found := errors.AsType[exitError](err); found {
+			os.Exit(exit.code)
+		}
+
 		os.Exit(1)
 	}
+}
+
+func (err exitError) Error() string {
+	return err.message
 }
 
 func execute(arguments []string) {
