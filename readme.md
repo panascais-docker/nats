@@ -13,9 +13,6 @@ NATS images built from the official [`nats`](https://hub.docker.com/_/nats) scra
 | `latest`, `2` | `docker pull panascais/nats`      | `2.15.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
 | `2.15`        | `docker pull panascais/nats:2.15` | `2.15.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
 | `2.14`        | `docker pull panascais/nats:2.14` | `2.14.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
-| `2.12`        | `docker pull panascais/nats:2.12` | `2.12.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
-| `2.11`        | `docker pull panascais/nats:2.11` | `2.11.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
-| `2.10`        | `docker pull panascais/nats:2.10` | `2.10.x`          | **scratch**, alpine | standalone, `-cluster`, `-gateway` |
 
 Every tag is published as `panascais/nats`, `quay.io/panascais/nats` and `ghcr.io/panascais-docker/nats/nats`, built as `<version>[-<variant>][-<flavor>]`, and every combination exists:
 

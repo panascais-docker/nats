@@ -1,16 +1,4 @@
 {
-    "2.10": {
-        "alpine": "2.10.29-alpine",
-        "scratch": "2.10.29-scratch"
-    },
-    "2.11": {
-        "alpine": "2.11.17-alpine",
-        "scratch": "2.11.17-scratch"
-    },
-    "2.12": {
-        "alpine": "2.12.15-alpine",
-        "scratch": "2.12.15-scratch"
-    },
     "2.14": {
         "alpine": "2.14.10-alpine",
         "scratch": "2.14.10-scratch"

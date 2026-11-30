@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const minimumLine = "2.10"
+const minimumLine = "2.14"
 
 var (
 	architectures  = []string{"amd64", "arm64"}
