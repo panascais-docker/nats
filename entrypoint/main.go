@@ -18,7 +18,7 @@ func main() {
 	log.SetPrefix("entrypoint: ")
 
 	command := standaloneCommand()
-	command.AddCommand(healthcheckCommand(), clusterCommand(), gatewayCommand(), nodeCommand())
+	command.AddCommand(healthcheckCommand(), clusterCommand(), gatewayCommand(), nodeCommand(gatewaysCommand()))
 	command.CompletionOptions.DisableDefaultCmd = true
 	command.SilenceUsage = true
 

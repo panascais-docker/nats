@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"slices"
@@ -19,6 +21,11 @@ const smokeTimeout = 2 * time.Minute
 
 type check func(ctx context.Context, container string, servers map[string]string) error
 
+type gatewayConnection struct {
+	CID  uint64 `json:"cid"`
+	Name string `json:"name"`
+}
+
 type smoke struct {
 	arguments []string
 	check     check
@@ -27,7 +34,7 @@ type smoke struct {
 var smokes = map[string][]smoke{
 	"standalone": {{nil, roundtrip("4222", "4222")}, {[]string{"-js"}, keyValue}},
 	"cluster":    {{nil, roundtrip("4222", "4224")}, {[]string{"-js"}, replicated("nats")}, {[]string{"-js"}, faults("n1", "n2", "n3")}},
-	"gateway":    {{nil, roundtrip("4222", "4223")}, {[]string{"-js"}, replicated("c3")}, {[]string{"-js"}, faults("c1n1", "c2n1", "c3n1")}},
+	"gateway":    {{nil, roundtrip("4222", "4223")}, {[]string{"-js"}, replicated("c3")}, {[]string{"-js"}, faults("c1n1", "c2n1", "c3n1")}, {nil, gatewayFailover}},
 }
 
 func verifyImage(build build, platform string) error {
@@ -340,6 +347,143 @@ func faults(names ...string) check {
 			return fmt.Errorf("%s has not caught up after starting: %+v", leader, info.Cluster)
 		})
 	}
+}
+
+func gatewayFailover(ctx context.Context, container string, servers map[string]string) error {
+	requester, err := connect(servers, "4222")
+	if err != nil {
+		return err
+	}
+	defer requester.Close()
+
+	responder, err := connect(servers, "4224")
+	if err != nil {
+		return err
+	}
+	defer responder.Close()
+
+	if _, err := responder.Subscribe("failover", func(message *nats.Msg) { _ = message.Respond(nil) }); err != nil {
+		return err
+	}
+
+	if err := responder.Flush(); err != nil {
+		return err
+	}
+
+	request := func() error {
+		_, err := requester.Request("failover", nil, time.Second)
+
+		return err
+	}
+	if err := eventually(ctx, request); err != nil {
+		return err
+	}
+
+	target, err := gatewayTarget(container)
+	if err != nil {
+		return err
+	}
+
+	connection, err := outboundGateway(ctx, servers)
+	if err != nil {
+		return err
+	}
+
+	if (connection.Name == responder.ConnectedServerId()) != (target == "c3n1") {
+		return fmt.Errorf("c1n1 reports its c3 gateway on %s, but /gatewayz connects to %s", target, connection.Name)
+	}
+
+	bystander := "c3n2"
+	if target == bystander {
+		bystander = "c3n3"
+	}
+
+	if err := controlNode(container, "pause", bystander); err != nil {
+		return err
+	}
+
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if err := request(); err != nil {
+			return fmt.Errorf("c1n1 lost c3 with %s paused: %w", bystander, err)
+		}
+	}
+
+	if err := controlNode(container, "resume", bystander); err != nil {
+		return err
+	}
+
+	if err := controlNode(container, "pause", target); err != nil {
+		return err
+	}
+
+	if request() == nil {
+		return fmt.Errorf("c1n1 reached c3 with its gateway target %s paused", target)
+	}
+
+	stale, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	if err := eventually(stale, func() error {
+		current, err := outboundGateway(stale, servers)
+		if err != nil {
+			return err
+		}
+
+		if current.CID == connection.CID {
+			return fmt.Errorf("c1n1 still holds its gateway to the paused %s", target)
+		}
+
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := controlNode(container, "resume", target); err != nil {
+		return err
+	}
+
+	recovered, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	return eventually(recovered, request)
+}
+
+func gatewayTarget(container string) (string, error) {
+	content, err := output("docker", "exec", container, "nats-entrypoint", "node", "gateways")
+	if err != nil {
+		return "", err
+	}
+
+	var targets map[string]map[string]string
+	if err := json.Unmarshal([]byte(content), &targets); err != nil {
+		return "", err
+	}
+
+	return targets["c1n1"]["c3"], nil
+}
+
+func outboundGateway(ctx context.Context, servers map[string]string) (gatewayConnection, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.Replace(servers["8222"], "nats://", "http://", 1)+"/gatewayz", nil)
+	if err != nil {
+		return gatewayConnection{}, err
+	}
+
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return gatewayConnection{}, err
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	var gateways struct {
+		OutboundGateways map[string]struct {
+			Connection gatewayConnection `json:"connection"`
+		} `json:"outbound_gateways"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&gateways); err != nil {
+		return gatewayConnection{}, err
+	}
+
+	return gateways.OutboundGateways["c3"].Connection, nil
 }
 
 func controlNode(container, action, name string) error {

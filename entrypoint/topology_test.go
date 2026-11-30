@@ -49,7 +49,7 @@ func TestConfig(t *testing.T) {
 		t.Errorf("c1n1 cluster = %+v", first.Cluster)
 	}
 
-	if first.Gateway == nil || len(first.Gateway.Gateways) != 2 || first.Gateway.Gateways[1].Name != "c3" ||
+	if first.Gateway == nil || first.Gateway.PingInterval != "2s" || first.Gateway.PingMax != 3 || len(first.Gateway.Gateways) != 2 || first.Gateway.Gateways[1].Name != "c3" ||
 		!slices.Equal(first.Gateway.Gateways[1].URLs, []string{"nats://127.0.0.1:7228", "nats://127.0.0.1:7229", "nats://127.0.0.1:7230"}) {
 		t.Errorf("c1n1 gateway = %+v", first.Gateway)
 	}

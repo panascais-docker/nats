@@ -33,7 +33,7 @@ var (
 	}
 )
 
-func nodeCommand() *cobra.Command {
+func nodeCommand(commands ...*cobra.Command) *cobra.Command {
 	command := &cobra.Command{
 		Use:    "node",
 		Short:  "Pause, resume, stop or start a single node of a cluster, for tests only",
@@ -48,6 +48,7 @@ func nodeCommand() *cobra.Command {
 			RunE:  func(_ *cobra.Command, arguments []string) error { return controlNode(action.name, arguments[0]) },
 		})
 	}
+	command.AddCommand(commands...)
 
 	return command
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -33,32 +32,16 @@ func healthcheck() error {
 		return ping(clientPortArgument(arguments))
 	}
 
-	content, err := os.ReadFile(readyFile)
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("setup has not finished")
-	}
-
+	nodes, err := readyNodes()
 	if err != nil {
 		return err
 	}
 
-	var urls map[string]string
-	if err := json.Unmarshal(content, &urls); err != nil {
-		return err
-	}
-
-	var states map[string]string
-	if err := fetch(context.Background(), &controlClient, "http://nats-entrypoint/nodes", &states); err != nil {
-		return err
-	}
-
 	var errs []error
-	for name, url := range urls {
-		if state, found := states[name]; found && state != running {
-			continue
+	for _, node := range nodes {
+		if node.running {
+			errs = append(errs, get(context.Background(), node.Monitor+"/healthz", nil))
 		}
-
-		errs = append(errs, get(context.Background(), url, nil))
 	}
 
 	return errors.Join(errs...)

@@ -21,6 +21,9 @@ const (
 	exposed      = "0.0.0.0"
 	loopback     = "127.0.0.1"
 	directory    = "/tmp/nats"
+
+	gatewayPingInterval = "2s"
+	gatewayPingMax      = 3
 )
 
 type node struct {
@@ -51,9 +54,11 @@ type clusterConfig struct {
 }
 
 type gatewayConfig struct {
-	Name     string          `json:"name"`
-	Listen   string          `json:"listen"`
-	Gateways []remoteGateway `json:"gateways"`
+	Name         string          `json:"name"`
+	Listen       string          `json:"listen"`
+	PingInterval string          `json:"ping_interval"`
+	PingMax      int             `json:"ping_max"`
+	Gateways     []remoteGateway `json:"gateways"`
 }
 
 type remoteGateway struct {
@@ -131,7 +136,13 @@ func (node node) config(nodes []node) config {
 	}
 
 	if supercluster {
-		value.Gateway = &gatewayConfig{Name: node.cluster, Listen: hostPort(loopback, node.gateway), Gateways: []remoteGateway{}}
+		value.Gateway = &gatewayConfig{
+			Name:         node.cluster,
+			Listen:       hostPort(loopback, node.gateway),
+			PingInterval: gatewayPingInterval,
+			PingMax:      gatewayPingMax,
+			Gateways:     []remoteGateway{},
+		}
 		for _, cluster := range slices.Sorted(maps.Keys(gateways)) {
 			value.Gateway.Gateways = append(value.Gateway.Gateways, remoteGateway{Name: cluster, URLs: gateways[cluster]})
 		}
@@ -163,6 +174,14 @@ func local(address string) string {
 	_, port, _ := net.SplitHostPort(address)
 
 	return net.JoinHostPort(loopback, port)
+}
+
+func (value config) gatewayListen() string {
+	if value.Gateway == nil {
+		return ""
+	}
+
+	return value.Gateway.Listen
 }
 
 func (value config) listeners() []string {

@@ -18,7 +18,18 @@ type routez struct {
 }
 
 type gatewayz struct {
-	OutboundGateways map[string]json.RawMessage `json:"outbound_gateways"`
+	OutboundGateways map[string]struct {
+		Connection *struct {
+			IP   string `json:"ip"`
+			Port int    `json:"port"`
+		} `json:"connection"`
+	} `json:"outbound_gateways"`
+}
+
+type readyNode struct {
+	Monitor string `json:"monitor"`
+	Gateway string `json:"gateway,omitempty"`
+	running bool
 }
 
 func waitReady(nodes []node) step {
@@ -94,12 +105,12 @@ func nodesReady(ctx context.Context, nodes []node, clusters int) []error {
 
 func markReady(nodes []node) step {
 	return func(context.Context) error {
-		urls := map[string]string{}
+		ready := map[string]readyNode{}
 		for _, node := range nodes {
-			urls[node.name] = node.monitorURL("/healthz")
+			ready[node.name] = readyNode{Monitor: node.monitorURL(""), Gateway: node.config(nodes).gatewayListen()}
 		}
 
-		content, err := json.Marshal(urls)
+		content, err := json.Marshal(ready)
 		if err != nil {
 			return err
 		}
@@ -112,6 +123,35 @@ func markReady(nodes []node) step {
 
 		return nil
 	}
+}
+
+func readyNodes() (map[string]readyNode, error) {
+	content, err := os.ReadFile(readyFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("setup has not finished")
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var nodes map[string]readyNode
+	if err := json.Unmarshal(content, &nodes); err != nil {
+		return nil, err
+	}
+
+	var states map[string]string
+	if err := fetch(context.Background(), &controlClient, "http://nats-entrypoint/nodes", &states); err != nil {
+		return nil, err
+	}
+
+	for name, node := range nodes {
+		state, found := states[name]
+		node.running = !found || state == running
+		nodes[name] = node
+	}
+
+	return nodes, nil
 }
 
 func get(ctx context.Context, url string, value any) error {
