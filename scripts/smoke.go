@@ -15,6 +15,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/panascais-docker/toolkit"
 )
 
 const smokeTimeout = 2 * time.Minute
@@ -38,9 +39,10 @@ var smokes = map[string][]smoke{
 }
 
 func verifyImage(build build, platform string) error {
+	image := registries[0].Image + ":" + build.names[0]
 	for _, smoke := range smokes[build.flavor] {
-		if err := verifyContainer(build.tags[0], platform, smoke); err != nil {
-			return fmt.Errorf("%s %q: %w", build.tags[0], smoke.arguments, err)
+		if err := verifyContainer(image, platform, smoke); err != nil {
+			return fmt.Errorf("%s %q: %w", image, smoke.arguments, err)
 		}
 	}
 
@@ -48,7 +50,7 @@ func verifyImage(build build, platform string) error {
 }
 
 func verifyContainer(image, platform string, smoke smoke) error {
-	container, err := output("docker", slices.Concat([]string{"run", "-d", "-P", "--platform", platform, image}, smoke.arguments)...)
+	container, err := toolkit.Output("docker", slices.Concat([]string{"run", "-d", "-P", "--platform", platform, image}, smoke.arguments)...)
 	if err != nil {
 		return err
 	}
@@ -82,7 +84,7 @@ func verifySmoke(container string, smoke smoke) error {
 }
 
 func publishedServers(container string) (map[string]string, error) {
-	mappings, err := output("docker", "port", container)
+	mappings, err := toolkit.Output("docker", "port", container)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +252,7 @@ func faults(names ...string) check {
 			return fmt.Errorf("%s answered while paused", names[2])
 		}
 
-		if _, err := output("docker", "exec", container, "nats-entrypoint", "healthcheck"); err != nil {
+		if _, err := toolkit.Output("docker", "exec", container, "nats-entrypoint", "healthcheck"); err != nil {
 			return fmt.Errorf("the healthcheck failed with %s paused: %w", names[2], err)
 		}
 
@@ -294,11 +296,11 @@ func faults(names ...string) check {
 			return err
 		}
 
-		if running, err := output("docker", "inspect", "-f", "{{.State.Running}}", container); err != nil || running != "true" {
+		if running, err := toolkit.Output("docker", "inspect", "-f", "{{.State.Running}}", container); err != nil || running != "true" {
 			return fmt.Errorf("the container is not running after stopping %s: %w", leader, err)
 		}
 
-		if _, err := output("docker", "exec", container, "nats-entrypoint", "healthcheck"); err != nil {
+		if _, err := toolkit.Output("docker", "exec", container, "nats-entrypoint", "healthcheck"); err != nil {
 			return fmt.Errorf("the healthcheck failed with %s stopped: %w", leader, err)
 		}
 
@@ -449,7 +451,7 @@ func gatewayFailover(ctx context.Context, container string, servers map[string]s
 }
 
 func gatewayTarget(container string) (string, error) {
-	content, err := output("docker", "exec", container, "nats-entrypoint", "node", "gateways")
+	content, err := toolkit.Output("docker", "exec", container, "nats-entrypoint", "node", "gateways")
 	if err != nil {
 		return "", err
 	}
@@ -487,7 +489,7 @@ func outboundGateway(ctx context.Context, servers map[string]string) (gatewayCon
 }
 
 func controlNode(container, action, name string) error {
-	_, err := output("docker", "exec", container, "nats-entrypoint", "node", action, name)
+	_, err := toolkit.Output("docker", "exec", container, "nats-entrypoint", "node", action, name)
 
 	return err
 }

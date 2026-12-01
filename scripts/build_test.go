@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/panascais-docker/toolkit"
 )
 
 func TestResolveNames(t *testing.T) {
@@ -51,25 +53,25 @@ func TestPlanManifests(t *testing.T) {
 	tags := configuration{"2.15": {"scratch": "2.15.3-scratch"}}
 	digests := configuration{"2.15": {"scratch": digest("a")}}
 	builders := configuration{"golang": {"alpine": digest("a")}}
-	pushed := func(architectures ...string) map[string]configuration {
-		value := map[string]configuration{}
+	pushed := func(architectures ...string) map[string]toolkit.Configuration {
+		value := map[string]toolkit.Configuration{}
 		for index, architecture := range architectures {
-			value[architecture] = configuration{}
+			value[architecture] = toolkit.Configuration{}
 			for _, flavor := range flavors {
-				value[architecture].set("2.15", "scratch-"+flavor.name, digest(string(rune('b'+index))))
+				value[architecture]["2.15-scratch-"+flavor.name] = digest(string(rune('b' + index)))
 			}
 		}
 
 		return value
 	}
 
-	creations, err := planManifests(pushed("amd64", "arm64"), tags, digests, builders, digest("e"))
+	publications, err := planManifests(pushed("amd64", "arm64"), tags, digests, builders, digest("e"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(creations) != len(flavors)*len(registries) {
-		t.Fatalf("planManifests() = %d creations, expected %d", len(creations), len(flavors)*len(registries))
+	if len(publications) != len(flavors) {
+		t.Fatalf("planManifests() = %d publications, expected %d", len(publications), len(flavors))
 	}
 
 	builds, err := planBuilds("2.15", tags, digests, builders)
@@ -77,20 +79,17 @@ func TestPlanManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expected := []string{
-		"buildx", "imagetools", "create",
-		"--annotation", "index:net.panascais.docker.nats.fingerprint=" + builds[1].fingerprintWith(digest("e")),
-	}
+	var names []string
 	for _, name := range []string{"2.15-scratch", "2.15.3-scratch", "2-scratch", "latest-scratch", "2.15-linux", "2.15.3-linux", "2-linux", "latest-linux", "2.15", "2.15.3", "2", "latest"} {
-		expected = append(expected, "--tag", "panascais/nats:"+name+"-cluster")
-	}
-	expected = append(expected, "ghcr.io/panascais-docker/nats/nats@"+digest("b"), "ghcr.io/panascais-docker/nats/nats@"+digest("c"))
-
-	if !slices.Equal(creations[len(registries)+1].arguments, expected) {
-		t.Errorf("planManifests() = %q, expected %q", creations[len(registries)+1].arguments, expected)
+		names = append(names, name+"-cluster")
 	}
 
-	for _, testCase := range []map[string]configuration{pushed("amd64"), {}} {
+	cluster := publications[1]
+	if cluster.Fingerprint != builds[1].fingerprintWith(digest("e")) || !slices.Equal(cluster.Names, names) || !slices.Equal(cluster.Manifests, []string{digest("b"), digest("c")}) {
+		t.Errorf("planManifests() = %+v, expected the names %q and the manifests of both architectures", cluster, names)
+	}
+
+	for _, testCase := range []map[string]toolkit.Configuration{pushed("amd64"), {}} {
 		if _, err := planManifests(testCase, tags, digests, builders, digest("e")); err == nil {
 			t.Errorf("planManifests(%v) succeeded, expected an error", testCase)
 		}

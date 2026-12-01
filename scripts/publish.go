@@ -2,25 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 
-	"github.com/google/go-containerregistry/pkg/crane"
+	"github.com/panascais-docker/toolkit"
 	"github.com/spf13/cobra"
-)
-
-type (
-	publication struct {
-		registry    registry
-		fingerprint string
-		tags        []string
-		arguments   []string
-	}
 )
 
 func publishCommand() *cobra.Command {
@@ -28,7 +14,7 @@ func publishCommand() *cobra.Command {
 
 	command := &cobra.Command{
 		Use:   "publish",
-		Short: "Tag the pushed amd64 and arm64 digests of every built line as multi-platform images",
+		Short: "Tag the pushed amd64 and arm64 digests of every built line as multi-platform images on GHCR",
 		Args:  cobra.NoArgs,
 		RunE:  func(command *cobra.Command, _ []string) error { return publish(command.Context(), force) },
 	}
@@ -37,8 +23,17 @@ func publishCommand() *cobra.Command {
 	return command
 }
 
+func mirrorCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "mirror",
+		Short: "Copy the published images of every line from GHCR to Docker Hub and Quay by digest",
+		Args:  cobra.NoArgs,
+		RunE:  func(command *cobra.Command, _ []string) error { return mirror(command.Context()) },
+	}
+}
+
 func publish(ctx context.Context, force bool) error {
-	pushed, err := readPushed()
+	pushed, err := toolkit.ReadDigests(digestsDirectory)
 	if err != nil {
 		return err
 	}
@@ -53,93 +48,50 @@ func publish(ctx context.Context, force bool) error {
 		return err
 	}
 
-	creations, err := planManifests(pushed, tags, digests, builders, sources)
+	publications, err := planManifests(pushed, tags, digests, builders, sources)
 	if err != nil {
 		return err
 	}
 
-	slots := map[string]chan struct{}{}
-	for _, registry := range registries {
-		if err := registry.login(); err != nil {
+	if err := registries[0].Login(); err != nil {
+		return err
+	}
+
+	return toolkit.Publish(ctx, registries[0], fingerprintAnnotation, publications, force)
+}
+
+func mirror(ctx context.Context) error {
+	tags, digests, builders, err := readPins()
+	if err != nil {
+		return err
+	}
+
+	var publications []toolkit.Publication
+	for _, line := range toolkit.SortedKeys(tags) {
+		builds, err := planBuilds(line, tags, digests, builders)
+		if err != nil {
 			return err
 		}
 
-		slots[registry.image] = make(chan struct{}, registry.parallelism)
+		for _, build := range builds {
+			publications = append(publications, toolkit.Publication{Names: build.names})
+		}
 	}
 
-	errs := make([]error, len(creations))
-
-	var group sync.WaitGroup
-	for index, creation := range creations {
-		group.Go(func() {
-			slots[creation.registry.image] <- struct{}{}
-			defer func() { <-slots[creation.registry.image] }()
-
-			if !force && published(ctx, creation) {
-				_, _ = fmt.Fprintf(os.Stderr, "%s is already published\n", creation.tags[0])
-
-				return
-			}
-
-			errs[index] = retryRateLimited(func() *exec.Cmd { return command("docker", creation.arguments...) })
-		})
+	for _, registry := range registries {
+		if err := registry.Login(); err != nil {
+			return err
+		}
 	}
-	group.Wait()
 
-	return errors.Join(errs...)
+	return toolkit.Mirror(ctx, registries[0], registries[1:], publications)
 }
 
-func published(ctx context.Context, creation publication) bool {
-	fingerprint, err := publishedFingerprint(ctx, creation.tags[0])
-	if err != nil || fingerprint != creation.fingerprint {
-		return false
-	}
-
-	expected, err := crane.Digest(creation.tags[0], crane.WithContext(ctx))
-	if err != nil {
-		return false
-	}
-
-	for _, tag := range creation.tags[1:] {
-		if digest, err := crane.Digest(tag, crane.WithContext(ctx)); err != nil || digest != expected {
-			return false
-		}
-	}
-
-	return true
-}
-
-func readPushed() (map[string]configuration, error) {
-	files, err := filepath.Glob(filepath.Join(digestsDirectory, "*.json"))
-	if err != nil {
-		return nil, err
-	}
-
-	pushed := map[string]configuration{}
-	for _, file := range files {
-		line, architecture, _ := strings.Cut(strings.TrimSuffix(filepath.Base(file), ".json"), "-")
-
-		value, err := readConfiguration(file)
-		if err != nil {
-			return nil, err
-		}
-
-		if pushed[architecture] == nil {
-			pushed[architecture] = configuration{}
-		}
-
-		for target, digest := range value[line] {
-			pushed[architecture].set(line, target, digest)
-		}
-	}
-
-	return pushed, nil
-}
-
-func planManifests(pushed map[string]configuration, tags, digests, builders configuration, sources string) ([]publication, error) {
+func planManifests(pushed map[string]toolkit.Configuration, tags, digests, builders configuration, sources string) ([]toolkit.Publication, error) {
 	built := map[string]bool{}
 	for _, architecture := range architectures {
-		for line := range pushed[architecture] {
+		for key := range pushed[architecture] {
+			line, _, _ := strings.Cut(key, "-")
 			built[line] = true
 		}
 	}
@@ -148,8 +100,8 @@ func planManifests(pushed map[string]configuration, tags, digests, builders conf
 		return nil, fmt.Errorf("no pushed digests found in %s", digestsDirectory)
 	}
 
-	var creations []publication
-	for _, line := range sortedKeys(built) {
+	var publications []toolkit.Publication
+	for _, line := range toolkit.SortedKeys(built) {
 		builds, err := planBuilds(line, tags, digests, builders)
 		if err != nil {
 			return nil, err
@@ -158,7 +110,7 @@ func planManifests(pushed map[string]configuration, tags, digests, builders conf
 		for _, build := range builds {
 			var manifests []string
 			for _, architecture := range architectures {
-				digest := pushed[architecture][line][build.target()]
+				digest := pushed[architecture][line+"-"+build.target()]
 				if digest == "" {
 					return nil, fmt.Errorf("no pushed %s digest for %s %s", architecture, line, build.target())
 				}
@@ -166,25 +118,9 @@ func planManifests(pushed map[string]configuration, tags, digests, builders conf
 				manifests = append(manifests, digest)
 			}
 
-			fingerprint := build.fingerprintWith(sources)
-			for _, registry := range registries {
-				creation := publication{registry: registry, fingerprint: fingerprint}
-				creation.arguments = []string{"buildx", "imagetools", "create", "--annotation", "index:" + fingerprintAnnotation + "=" + fingerprint}
-				for _, tag := range build.tags {
-					if strings.HasPrefix(tag, registry.image+":") {
-						creation.tags = append(creation.tags, tag)
-						creation.arguments = append(creation.arguments, "--tag", tag)
-					}
-				}
-
-				for _, manifest := range manifests {
-					creation.arguments = append(creation.arguments, registries[0].image+"@"+manifest)
-				}
-
-				creations = append(creations, creation)
-			}
+			publications = append(publications, toolkit.Publication{Fingerprint: build.fingerprintWith(sources), Names: build.names, Manifests: manifests})
 		}
 	}
 
-	return creations, nil
+	return publications, nil
 }

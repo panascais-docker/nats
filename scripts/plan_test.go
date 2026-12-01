@@ -44,14 +44,14 @@ func TestFingerprintWith(t *testing.T) {
 		flavor:   "cluster",
 		image:    "docker.io/library/nats:2.15.3-scratch@sha256:a",
 		builders: map[string]string{"GOLANG_IMAGE": "docker.io/library/golang:alpine@sha256:b"},
-		tags:     []string{"ghcr.io/x:2.15-scratch-cluster", "ghcr.io/x:latest-cluster"},
+		names:    []string{"2.15-scratch-cluster", "latest-cluster"},
 	}
 	expected := original.fingerprintWith("sha256:sources")
 
 	for name, changed := range map[string]build{
-		"image":    {flavor: original.flavor, image: "docker.io/library/nats:2.15.4-scratch@sha256:c", builders: original.builders, tags: original.tags},
-		"builders": {flavor: original.flavor, image: original.image, builders: map[string]string{"GOLANG_IMAGE": "docker.io/library/golang:alpine@sha256:d"}, tags: original.tags},
-		"tags":     {flavor: original.flavor, image: original.image, builders: original.builders, tags: original.tags[:1]},
+		"image":    {flavor: original.flavor, image: "docker.io/library/nats:2.15.4-scratch@sha256:c", builders: original.builders, names: original.names},
+		"builders": {flavor: original.flavor, image: original.image, builders: map[string]string{"GOLANG_IMAGE": "docker.io/library/golang:alpine@sha256:d"}, names: original.names},
+		"names":    {flavor: original.flavor, image: original.image, builders: original.builders, names: original.names[:1]},
 	} {
 		if changed.fingerprintWith("sha256:sources") == expected {
 			t.Errorf("changing the %s kept the fingerprint", name)

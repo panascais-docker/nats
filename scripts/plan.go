@@ -1,19 +1,14 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/crane"
-	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"github.com/panascais-docker/toolkit"
 	"github.com/spf13/cobra"
 )
 
@@ -43,15 +38,15 @@ func plan(ctx context.Context, force bool) error {
 	published := configuration{}
 	if !force {
 		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			if err := registries[0].login(); err != nil {
+			if err := registries[0].Login(); err != nil {
 				return err
 			}
 		}
 
-		for _, line := range sortedKeys(expected) {
-			for _, image := range sortedKeys(expected[line]) {
-				fingerprint, err := publishedFingerprint(ctx, image)
-				if missing(err) {
+		for _, line := range toolkit.SortedKeys(expected) {
+			for _, image := range toolkit.SortedKeys(expected[line]) {
+				fingerprint, err := toolkit.PublishedFingerprint(ctx, image, fingerprintAnnotation)
+				if toolkit.Missing(err) {
 					_, _ = fmt.Fprintf(os.Stderr, "%s is missing\n", image)
 
 					continue
@@ -83,7 +78,7 @@ func expectedFingerprints() (configuration, error) {
 	}
 
 	expected := configuration{}
-	for _, line := range sortedKeys(tags) {
+	for _, line := range toolkit.SortedKeys(tags) {
 		builds, err := planBuilds(line, tags, digests, builders)
 		if err != nil {
 			return nil, err
@@ -95,41 +90,16 @@ func expectedFingerprints() (configuration, error) {
 		}
 
 		for _, build := range fingerprinted {
-			expected.set(line, build.tags[0], build.fingerprint)
+			expected.set(line, registries[0].Image+":"+build.names[0], build.fingerprint)
 		}
 	}
 
 	return expected, nil
 }
 
-func publishedFingerprint(ctx context.Context, image string) (string, error) {
-	manifest, err := crane.Manifest(image, crane.WithContext(ctx))
-	if err != nil {
-		return "", err
-	}
-
-	index, err := v1.ParseIndexManifest(bytes.NewReader(manifest))
-	if err != nil {
-		return "", err
-	}
-
-	return index.Annotations[fingerprintAnnotation], nil
-}
-
-func missing(err error) bool {
-	transportError, found := errors.AsType[*transport.Error](err)
-	if !found {
-		return false
-	}
-
-	return transportError.StatusCode == http.StatusNotFound || slices.ContainsFunc(transportError.Errors, func(diagnostic transport.Diagnostic) bool {
-		return diagnostic.Code == transport.ManifestUnknownErrorCode
-	})
-}
-
 func staleLines(expected, published configuration, force bool) []string {
 	lines := []string{}
-	for _, line := range slices.Backward(sortedKeys(expected)) {
+	for _, line := range slices.Backward(toolkit.SortedKeys(expected)) {
 		if force || expected.changed(published, line) {
 			lines = append(lines, line)
 		}
