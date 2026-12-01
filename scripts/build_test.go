@@ -84,10 +84,10 @@ func TestPlanManifests(t *testing.T) {
 	for _, name := range []string{"2.15-scratch", "2.15.3-scratch", "2-scratch", "latest-scratch", "2.15-linux", "2.15.3-linux", "2-linux", "latest-linux", "2.15", "2.15.3", "2", "latest"} {
 		expected = append(expected, "--tag", "panascais/nats:"+name+"-cluster")
 	}
-	expected = append(expected, "panascais/nats@"+digest("b"), "panascais/nats@"+digest("c"))
+	expected = append(expected, "ghcr.io/panascais-docker/nats/nats@"+digest("b"), "ghcr.io/panascais-docker/nats/nats@"+digest("c"))
 
-	if !slices.Equal(creations[len(registries)+1], expected) {
-		t.Errorf("planManifests() = %q, expected %q", creations[len(registries)+1], expected)
+	if !slices.Equal(creations[len(registries)+1].arguments, expected) {
+		t.Errorf("planManifests() = %q, expected %q", creations[len(registries)+1].arguments, expected)
 	}
 
 	for _, testCase := range []map[string]configuration{pushed("amd64"), {}} {
