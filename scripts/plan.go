@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/panascais-docker/toolkit"
@@ -37,15 +38,9 @@ func plan(ctx context.Context, force bool) error {
 
 	published := configuration{}
 	if !force {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			if err := registries[0].Login(); err != nil {
-				return err
-			}
-		}
-
 		for _, line := range toolkit.SortedKeys(expected) {
 			for _, image := range toolkit.SortedKeys(expected[line]) {
-				fingerprint, err := toolkit.PublishedFingerprint(ctx, image, fingerprintAnnotation)
+				fingerprint, err := toolkit.PublishedFingerprint(ctx, registries[0], strings.TrimPrefix(image, registries[0].Image+":"), fingerprintAnnotation)
 				if toolkit.Missing(err) {
 					_, _ = fmt.Fprintf(os.Stderr, "%s is missing\n", image)
 

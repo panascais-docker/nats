@@ -6,7 +6,7 @@ require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/nats-io/nats.go v1.56.0
 	github.com/oklog/run v1.2.0
-	github.com/panascais-docker/toolkit v0.1.1
+	github.com/panascais-docker/toolkit v0.1.2
 	github.com/spf13/cobra v1.10.2
 )
 
