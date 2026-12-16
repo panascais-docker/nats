@@ -1,10 +1,10 @@
 {
     "2.14": {
-        "alpine": "2.14.10-alpine",
-        "scratch": "2.14.10-scratch"
+        "alpine": "2.14.11-alpine",
+        "scratch": "2.14.11-scratch"
     },
     "2.15": {
-        "alpine": "2.15.3-alpine",
-        "scratch": "2.15.3-scratch"
+        "alpine": "2.15.4-alpine",
+        "scratch": "2.15.4-scratch"
     }
 }

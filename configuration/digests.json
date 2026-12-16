@@ -1,10 +1,10 @@
 {
     "2.14": {
-        "alpine": "sha256:311da47e2f31c26e99c623cd78d486a1e8ab039c49b32652770bb91a4f70512e",
-        "scratch": "sha256:7dc8ba8aaab317faddf18761579eda0cb9677bd6f16322240879847875998fc8"
+        "alpine": "sha256:a715e29426041666c7111931b67d9949323e2fbd1f940f0b8372561fc4976830",
+        "scratch": "sha256:c24307ca30cf14ac801ac53c8dbc9bf350da5fd7a4f07444dc4ed6a6912dbfc6"
     },
     "2.15": {
-        "alpine": "sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a",
-        "scratch": "sha256:cf783105b65fd68ed9c40fdae8f624f97177c1fc1b705b4939eb25f27df22019"
+        "alpine": "sha256:9d87459b262d93aded7f4cd00b68e4c7d8e3c86a232d8bde61597affabe62a13",
+        "scratch": "sha256:c715602927fdaa7a39512818f10463b4f1665f3c569a70390f3eb97fd3381b95"
     }
 }
